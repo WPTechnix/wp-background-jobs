@@ -5,7 +5,7 @@
 Pass an options array as the third argument to `Background_Jobs::create()`. Every option has a default, so pass only what you want to change.
 
 ```php
-$jobs = Background_Jobs::create( $wpdb, 'myplugin', [
+$jobs = Background_Jobs::create( $wpdb, 'myplugin_job_queue', [
     'driver'          => 'async',
     'max_attempts'    => 3,
     'time_limit'      => 20,
@@ -30,18 +30,18 @@ $jobs = Background_Jobs::create( $wpdb, 'myplugin', [
 
 ## Action hooks
 
-Each hook name is prefixed with your manager key. The examples use the key `myplugin`.
+Each hook name is prefixed with your manager key. The examples use the key `myplugin_job_queue`.
 
 | Hook | Arguments | Fires when |
 | --- | --- | --- |
-| `myplugin_job_processing` | `$job` | Just before a job runs. |
-| `myplugin_job_processed` | `$job` | After a job succeeds and is deleted. |
-| `myplugin_job_released` | `$job, $exception, $delay` | After a failed job is released for retry. |
-| `myplugin_job_failed` | `$job, $exception` | After a job exhausts its attempts and is moved to the failures table. |
-| `myplugin_queue_empty` | `$queue` | When a worker run finds no more work. |
+| `myplugin_job_queue_job_processing` | `$job` | Just before a job runs. |
+| `myplugin_job_queue_job_processed` | `$job` | After a job succeeds and is deleted. |
+| `myplugin_job_queue_job_released` | `$job, $exception, $delay` | After a failed job is released for retry. |
+| `myplugin_job_queue_job_failed` | `$job, $exception` | After a job exhausts its attempts and is moved to the failures table. |
+| `myplugin_job_queue_queue_empty` | `$queue` | When a worker run finds no more work. |
 
 ```php
-add_action( 'myplugin_job_processed', static function ( $job ) {
+add_action( 'myplugin_job_queue_job_processed', static function ( $job ) {
     // Record a metric, bust a cache, etc.
 }, 10, 1 );
 ```
@@ -50,17 +50,17 @@ add_action( 'myplugin_job_processed', static function ( $job ) {
 
 | Filter | Value | Extra arguments |
 | --- | --- | --- |
-| `myplugin_max_attempts` | int | `$job` |
-| `myplugin_backoff` | int (seconds) | `$attempt, $job` |
-| `myplugin_time_limit` | int (seconds) | none |
-| `myplugin_memory_factor` | float | none |
-| `myplugin_cron_interval` | int (seconds) | none |
-| `myplugin_loopback_args` | array | none |
-| `myplugin_loopback_sslverify` | bool | none |
+| `myplugin_job_queue_max_attempts` | int | `$job` |
+| `myplugin_job_queue_backoff` | int (seconds) | `$attempt, $job` |
+| `myplugin_job_queue_time_limit` | int (seconds) | none |
+| `myplugin_job_queue_memory_factor` | float | none |
+| `myplugin_job_queue_cron_interval` | int (seconds) | none |
+| `myplugin_job_queue_loopback_args` | array | none |
+| `myplugin_job_queue_loopback_sslverify` | bool | none |
 
 ```php
 // Give the CLI and cron workers more time on a capable server.
-add_filter( 'myplugin_time_limit', static fn () => 55 );
+add_filter( 'myplugin_job_queue_time_limit', static fn () => 55 );
 ```
 
 ## Securing unserialization
@@ -68,7 +68,7 @@ add_filter( 'myplugin_time_limit', static fn () => 55 );
 Jobs are restored with PHP unserialization, guarded by an allowed classes list. The default, `true`, allows any class, which is convenient during development. For defense in depth, restrict it to your own job classes so a tampered row can never instantiate an unexpected object:
 
 ```php
-Background_Jobs::create( $wpdb, 'myplugin', [
+Background_Jobs::create( $wpdb, 'myplugin_job_queue', [
     'allowed_job_classes' => [
         Send_Welcome_Email::class,
         Sync_Order_To_Crm::class,

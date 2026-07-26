@@ -36,17 +36,17 @@ Create one manager per plugin, identified by a unique key. The key must contain 
 ```php
 use WPTechnix\WP_Background_Jobs\Background_Jobs;
 
-function myplugin_jobs(): Background_Jobs {
+function myplugin_job_queue(): Background_Jobs {
     global $wpdb;
     static $jobs = null;
     if ( null === $jobs ) {
-        $jobs = Background_Jobs::create( $wpdb, 'myplugin' );
+        $jobs = Background_Jobs::create( $wpdb, 'myplugin_job_queue' );
     }
     return $jobs;
 }
 ```
 
-With the key `myplugin` and a table prefix of `wp_`, this creates two tables: `wp_myplugin_jobs` and `wp_myplugin_job_failures`.
+With the key `myplugin_job_queue` and a table prefix of `wp_`, this creates two tables: `wp_myplugin_job_queue_jobs` and `wp_myplugin_job_queue_job_failures`.
 
 The driver controls when the queue starts processing. The default fires a background request after the page loads (async). The `cron` driver waits for the next WP-Cron tick. The `sync` driver runs everything immediately — useful during development. See the `driver` option in [Configuration and Hooks](07-Configuration-and-Hooks.md) for details.
 
@@ -56,7 +56,7 @@ Call `install()` on plugin activation. It creates the tables the first time and 
 
 ```php
 register_activation_hook( __FILE__, static function () {
-    myplugin_jobs()->install();
+    myplugin_job_queue()->install();
 } );
 ```
 
@@ -68,7 +68,7 @@ Call `boot()` on every request. It registers the async handler, schedules the WP
 
 ```php
 add_action( 'plugins_loaded', static function () {
-    myplugin_jobs()->boot();
+    myplugin_job_queue()->boot();
 } );
 ```
 
@@ -83,7 +83,7 @@ final class Say_Hello extends Job {
     }
 }
 
-myplugin_jobs()->dispatch( new Say_Hello() );
+myplugin_job_queue()->dispatch( new Say_Hello() );
 ```
 
 ## Clean up on uninstall
@@ -92,7 +92,7 @@ If you want to drop the tables when the plugin is uninstalled, call `uninstall()
 
 ```php
 // uninstall.php
-myplugin_jobs()->uninstall();
+myplugin_job_queue()->uninstall();
 ```
 
 `uninstall()` acts on the current blog only. On multisite, drop each blog's tables
@@ -105,11 +105,11 @@ global $wpdb;
 if ( is_multisite() ) {
     foreach ( get_sites( [ 'fields' => 'ids', 'number' => 0 ] ) as $blog_id ) {
         switch_to_blog( (int) $blog_id );
-        Background_Jobs::create( $wpdb, 'myplugin' )->uninstall();
+        Background_Jobs::create( $wpdb, 'myplugin_job_queue' )->uninstall();
         restore_current_blog();
     }
 } else {
-    myplugin_jobs()->uninstall();
+myplugin_job_queue()->uninstall();
 }
 ```
 
@@ -132,14 +132,14 @@ any blog that has not been provisioned yet:
 
 ```php
 add_action( 'plugins_loaded', static function () {
-    $jobs = myplugin_jobs();
+    $jobs = myplugin_job_queue();
     $jobs->install(); // No-op once the schema is current.
     $jobs->boot();
 } );
 ```
 
 If you prefer to provision at activation time instead, create a fresh manager for
-each blog. Do not reuse the memoized `myplugin_jobs()` instance here: it is bound to
+each blog. Do not reuse the memoized `myplugin_job_queue()` instance here: it is bound to
 the blog it was first created on (see below), so it would install the same blog's
 tables repeatedly.
 
@@ -150,13 +150,13 @@ register_activation_hook( __FILE__, static function ( $network_wide ) {
     if ( is_multisite() && $network_wide ) {
         foreach ( get_sites( [ 'fields' => 'ids', 'number' => 0 ] ) as $blog_id ) {
             switch_to_blog( (int) $blog_id );
-            Background_Jobs::create( $wpdb, 'myplugin' )->install();
-            restore_current_blog();
-        }
-        return;
+            Background_Jobs::create( $wpdb, 'myplugin_job_queue' )->install();
+        restore_current_blog();
     }
+    return;
+}
 
-    myplugin_jobs()->install();
+myplugin_job_queue()->install();
 } );
 
 // Provision blogs created after activation (WordPress 5.1+).
@@ -164,20 +164,20 @@ add_action( 'wp_initialize_site', static function ( $new_site ) {
     global $wpdb;
 
     switch_to_blog( (int) $new_site->blog_id );
-    Background_Jobs::create( $wpdb, 'myplugin' )->install();
+    Background_Jobs::create( $wpdb, 'myplugin_job_queue' )->install();
     restore_current_blog();
 }, 20 );
 ```
 
 ### Dispatching onto another blog
 
-The memoized `myplugin_jobs()` helper captures `$wpdb->prefix` at the moment it is
+The memoized `myplugin_job_queue()` helper captures `$wpdb->prefix` at the moment it is
 first created, so it is bound to that blog. To enqueue work onto a different blog,
 switch first and build a fresh manager so it targets the switched blog's tables:
 
 ```php
 switch_to_blog( $other_blog_id );
-Background_Jobs::create( $GLOBALS['wpdb'], 'myplugin' )->dispatch( new Send_Welcome_Email( 42 ) );
+Background_Jobs::create( $GLOBALS['wpdb'], 'myplugin_job_queue' )->dispatch( new Send_Welcome_Email( 42 ) );
 restore_current_blog();
 ```
 
@@ -187,8 +187,8 @@ WP-CLI runs against one blog at a time. Pass `--url` so the command loads the ta
 blog's context and its tables:
 
 ```bash
-wp myplugin work --url=shop.example.com
-wp myplugin status --url=shop.example.com
+wp myplugin_job_queue work --url=shop.example.com
+wp myplugin_job_queue status --url=shop.example.com
 ```
 
 ---

@@ -3,7 +3,7 @@
 ## Dispatch one job
 
 ```php
-myplugin_jobs()->dispatch( new Send_Welcome_Email( 42 ) );
+myplugin_job_queue()->dispatch( new Send_Welcome_Email( 42 ) );
 ```
 
 `dispatch()` returns the new job id, or `false` if the insert failed.
@@ -13,7 +13,7 @@ myplugin_jobs()->dispatch( new Send_Welcome_Email( 42 ) );
 Pass a delay in seconds. The job will not be picked up until that time has passed.
 
 ```php
-myplugin_jobs()->dispatch( new Send_Welcome_Email( 42 ), delay: 3600 ); // in one hour
+myplugin_job_queue()->dispatch( new Send_Welcome_Email( 42 ), delay: 3600 ); // in one hour
 ```
 
 A delayed job does not trigger the instant async kick, since there is nothing to run yet. It is picked up by the WP-Cron watchdog once its delay has elapsed, so the effective start latency for a delayed job is its delay plus up to one `cron_interval` (60 seconds by default). See [How Processing Works](04-How-Processing-Works.md).
@@ -25,15 +25,15 @@ Queues are just labels that let you group and inspect work separately. The defau
 Choose a queue at dispatch time:
 
 ```php
-myplugin_jobs()->on( 'emails' )->dispatch( new Send_Welcome_Email( 42 ) );
-myplugin_jobs()->on( 'emails' )->dispatch_many( [ $job_a, $job_b ] );
+myplugin_job_queue()->on( 'emails' )->dispatch( new Send_Welcome_Email( 42 ) );
+myplugin_job_queue()->on( 'emails' )->dispatch_many( [ $job_a, $job_b ] );
 ```
 
 Or set it on the job:
 
 ```php
 $job = ( new Send_Welcome_Email( 42 ) )->on_queue( 'emails' );
-myplugin_jobs()->dispatch( $job );
+myplugin_job_queue()->dispatch( $job );
 ```
 
 Or bake it into the job type by overriding `get_queue()`. See [Defining Jobs](02-Defining-Jobs.md).
@@ -48,7 +48,7 @@ $jobs = array_map(
     $user_ids
 );
 
-myplugin_jobs()->dispatch_many( $jobs );
+myplugin_job_queue()->dispatch_many( $jobs );
 ```
 
 `dispatch_many()` returns the number of jobs inserted. Because it is a bulk operation (chunked internally), it does not assign an id back onto each job object, so do not rely on `get_id()` after calling it. Use `dispatch()` when you need the id of an individual job.
@@ -73,12 +73,12 @@ final class Import_Page extends Job {
         }
 
         // Queue the next page.
-        myplugin_jobs()->dispatch( new self( $this->page + 1 ) );
+        myplugin_job_queue()->dispatch( new self( $this->page + 1 ) );
     }
 }
 
 // Kick off the import.
-myplugin_jobs()->dispatch( new Import_Page( 1 ) );
+myplugin_job_queue()->dispatch( new Import_Page( 1 ) );
 ```
 
 ---
