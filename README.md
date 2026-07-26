@@ -40,7 +40,7 @@ function myplugin_jobs(): Background_Jobs {
     global $wpdb;
     static $jobs = null;
     if ( null === $jobs ) {
-        $jobs = Background_Jobs::create( $wpdb, 'myplugin' );
+        $jobs = Background_Jobs::create( $wpdb, 'myplugin_tasks' );
     }
     return $jobs;
 }

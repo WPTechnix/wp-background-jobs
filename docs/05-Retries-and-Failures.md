@@ -62,7 +62,7 @@ $jobs->purge_failed( 'emails' );  // only the "emails" queue
 Attach to the failure hook to log or alert. There are no runtime dependencies, so you bring your own logger:
 
 ```php
-add_action( 'myplugin_job_failed', static function ( $job, $exception ) {
+add_action( 'myplugin_tasks_job_failed', static function ( $job, $exception ) {
     error_log( 'Job failed: ' . $exception->getMessage() );
 }, 10, 2 );
 ```
@@ -93,7 +93,7 @@ They answer "is there anything in the queue", not "is there work to run this sec
 Or use WP-CLI:
 
 ```bash
-wp myplugin status
+wp myplugin_tasks status
 ```
 
 See [WP-CLI](06-WP-CLI.md).

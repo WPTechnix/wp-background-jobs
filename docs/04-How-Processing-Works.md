@@ -39,7 +39,7 @@ The loopback kick only fires when there is work ready to run right now. Delayed 
 Registers only the WP-Cron watchdog. Choose this when loopback requests are unavailable or undesirable. Latency is bounded by the cron interval, and processing depends on site traffic or a real system cron triggering WP-Cron.
 
 ```php
-Background_Jobs::create( $wpdb, 'myplugin', [ 'driver' => 'cron' ] );
+Background_Jobs::create( $wpdb, 'myplugin_tasks', [ 'driver' => 'cron' ] );
 ```
 
 ### sync
@@ -49,7 +49,7 @@ Runs each job inline, in the same request, at dispatch time. Like the other driv
 Intended for local development and automated tests where deterministic, synchronous behaviour is easier to reason about than background execution.
 
 ```php
-Background_Jobs::create( $wpdb, 'myplugin', [ 'driver' => 'sync' ] );
+Background_Jobs::create( $wpdb, 'myplugin_tasks', [ 'driver' => 'sync' ] );
 ```
 
 ## Time and memory budgets

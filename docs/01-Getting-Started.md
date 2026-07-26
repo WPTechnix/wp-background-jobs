@@ -40,13 +40,13 @@ function myplugin_jobs(): Background_Jobs {
     global $wpdb;
     static $jobs = null;
     if ( null === $jobs ) {
-        $jobs = Background_Jobs::create( $wpdb, 'myplugin' );
+        $jobs = Background_Jobs::create( $wpdb, 'myplugin_tasks' );
     }
     return $jobs;
 }
 ```
 
-With the key `myplugin` and a table prefix of `wp_`, this creates two tables: `wp_myplugin_jobs` and `wp_myplugin_job_failures`.
+With the key `myplugin_tasks` and a table prefix of `wp_`, this creates two tables: `wp_myplugin_tasks_jobs` and `wp_myplugin_tasks_job_failures`.
 
 The driver controls when the queue starts processing. The default fires a background request after the page loads (async). The `cron` driver waits for the next WP-Cron tick. The `sync` driver runs everything immediately — useful during development. See the `driver` option in [Configuration and Hooks](07-Configuration-and-Hooks.md) for details.
 
@@ -105,7 +105,7 @@ global $wpdb;
 if ( is_multisite() ) {
     foreach ( get_sites( [ 'fields' => 'ids', 'number' => 0 ] ) as $blog_id ) {
         switch_to_blog( (int) $blog_id );
-        Background_Jobs::create( $wpdb, 'myplugin' )->uninstall();
+        Background_Jobs::create( $wpdb, 'myplugin_tasks' )->uninstall();
         restore_current_blog();
     }
 } else {
@@ -150,7 +150,7 @@ register_activation_hook( __FILE__, static function ( $network_wide ) {
     if ( is_multisite() && $network_wide ) {
         foreach ( get_sites( [ 'fields' => 'ids', 'number' => 0 ] ) as $blog_id ) {
             switch_to_blog( (int) $blog_id );
-            Background_Jobs::create( $wpdb, 'myplugin' )->install();
+            Background_Jobs::create( $wpdb, 'myplugin_tasks' )->install();
             restore_current_blog();
         }
         return;
@@ -164,7 +164,7 @@ add_action( 'wp_initialize_site', static function ( $new_site ) {
     global $wpdb;
 
     switch_to_blog( (int) $new_site->blog_id );
-    Background_Jobs::create( $wpdb, 'myplugin' )->install();
+    Background_Jobs::create( $wpdb, 'myplugin_tasks' )->install();
     restore_current_blog();
 }, 20 );
 ```
@@ -177,7 +177,7 @@ switch first and build a fresh manager so it targets the switched blog's tables:
 
 ```php
 switch_to_blog( $other_blog_id );
-Background_Jobs::create( $GLOBALS['wpdb'], 'myplugin' )->dispatch( new Send_Welcome_Email( 42 ) );
+Background_Jobs::create( $GLOBALS['wpdb'], 'myplugin_tasks' )->dispatch( new Send_Welcome_Email( 42 ) );
 restore_current_blog();
 ```
 
@@ -187,8 +187,8 @@ WP-CLI runs against one blog at a time. Pass `--url` so the command loads the ta
 blog's context and its tables:
 
 ```bash
-wp myplugin work --url=shop.example.com
-wp myplugin status --url=shop.example.com
+wp myplugin_tasks work --url=shop.example.com
+wp myplugin_tasks status --url=shop.example.com
 ```
 
 ---
