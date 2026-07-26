@@ -36,23 +36,23 @@ composer require wptechnix/wp-background-jobs
 ```php
 use WPTechnix\WP_Background_Jobs\Background_Jobs;
 
-function myplugin_job_queue(): Background_Jobs {
+function myplugin_jobs(): Background_Jobs {
     global $wpdb;
     static $jobs = null;
     if ( null === $jobs ) {
-        $jobs = Background_Jobs::create( $wpdb, 'myplugin_job_queue' );
+        $jobs = Background_Jobs::create( $wpdb, 'myplugin' );
     }
     return $jobs;
 }
 
 // Create the tables on activation.
 register_activation_hook( __FILE__, static function () {
-    myplugin_job_queue()->install();
+    myplugin_jobs()->install();
 } );
 
 // Register hooks, the cron watchdog, and CLI commands on every request.
 add_action( 'plugins_loaded', static function () {
-    myplugin_job_queue()->boot();
+    myplugin_jobs()->boot();
 } );
 ```
 
@@ -78,16 +78,16 @@ final class Send_Welcome_Email extends Job {
 
 ```php
 // Run as soon as possible, in the background.
-myplugin_job_queue()->dispatch( new Send_Welcome_Email( 42 ) );
+myplugin_jobs()->dispatch( new Send_Welcome_Email( 42 ) );
 
 // Run in five minutes.
-myplugin_job_queue()->dispatch( new Send_Welcome_Email( 42 ), delay: 300 );
+myplugin_jobs()->dispatch( new Send_Welcome_Email( 42 ), delay: 300 );
 
 // Route to a named queue.
-myplugin_job_queue()->on( 'emails' )->dispatch( new Send_Welcome_Email( 42 ) );
+myplugin_jobs()->on( 'emails' )->dispatch( new Send_Welcome_Email( 42 ) );
 
 // Queue many jobs in a single insert.
-myplugin_job_queue()->dispatch_many( [
+myplugin_jobs()->dispatch_many( [
     new Send_Welcome_Email( 42 ),
     new Send_Welcome_Email( 43 ),
 ] );

@@ -43,7 +43,7 @@ A payload that can no longer be resolved to a valid job (for example because its
 Once the cause of a failure is fixed (a remote service is back, a bug is patched), you can move failed jobs back onto the queue. Retrying resets the attempt budget, so a retried job gets its full `max_attempts` again and becomes available immediately:
 
 ```php
-$jobs = myplugin_job_queue();
+$jobs = myplugin_jobs();
 
 $jobs->retry_failed();            // re-queue every failure
 $jobs->retry_failed( 'emails' );  // only the "emails" queue
@@ -62,7 +62,7 @@ $jobs->purge_failed( 'emails' );  // only the "emails" queue
 Attach to the failure hook to log or alert. There are no runtime dependencies, so you bring your own logger:
 
 ```php
-add_action( 'myplugin_job_queue_job_failed', static function ( $job, $exception ) {
+add_action( 'myplugin_job_failed', static function ( $job, $exception ) {
     error_log( 'Job failed: ' . $exception->getMessage() );
 }, 10, 2 );
 ```
@@ -74,7 +74,7 @@ See [Configuration and Hooks](07-Configuration-and-Hooks.md) for the full list o
 From PHP, the manager exposes symmetric helpers for pending and failed work:
 
 ```php
-$jobs = myplugin_job_queue();
+$jobs = myplugin_jobs();
 
 $jobs->count_pending();   // jobs waiting in the queue
 $jobs->count_failed();    // jobs in the failures table
@@ -93,7 +93,7 @@ They answer "is there anything in the queue", not "is there work to run this sec
 Or use WP-CLI:
 
 ```bash
-wp myplugin_job_queue status
+wp myplugin status
 ```
 
 See [WP-CLI](06-WP-CLI.md).
