@@ -46,7 +46,9 @@ final class Async_Dispatcher implements Dispatcher_Interface {
 	) {
 	}
 
-	/** @inheritDoc */
+	/**
+	 * @inheritDoc
+	 */
 	#[Override]
 	public function schedule(): void {
 		$action = $this->get_action();
@@ -54,7 +56,9 @@ final class Async_Dispatcher implements Dispatcher_Interface {
 		add_action( 'wp_ajax_nopriv_' . $action, [ $this, 'handle_request' ] );
 	}
 
-	/** @inheritDoc */
+	/**
+	 * @inheritDoc
+	 */
 	#[Override]
 	public function dispatch( string $queue ): void {
 		unset( $queue );
@@ -102,6 +106,16 @@ final class Async_Dispatcher implements Dispatcher_Interface {
 			'sslverify' => (bool) apply_filters( "{$this->config->get_key()}_loopback_sslverify", false ),
 		];
 
+		/**
+		 * Filters the arguments used for the non-blocking loopback request.
+		 *
+		 * Allows overriding things like headers or cookies (e.g. to prevent HTTP 431 errors
+		 * if large session cookies are present).
+		 *
+		 * @param array $args The HTTP request arguments.
+		 */
+		$args = (array) apply_filters( "{$this->config->get_key()}_loopback_args", $args );
+
 		wp_remote_post( esc_url_raw( $url ), $args );
 	}
 
@@ -110,6 +124,11 @@ final class Async_Dispatcher implements Dispatcher_Interface {
 	 */
 	public function handle_request(): void {
 		check_ajax_referer( $this->get_action(), 'nonce' );
+
+		// The request that started this worker sent it non-blocking and dropped the
+		// connection straight away, so keep running rather than being killed the
+		// first time PHP notices the client has gone.
+		ignore_user_abort( true );
 
 		if ( function_exists( 'session_write_close' ) ) {
 			session_write_close();

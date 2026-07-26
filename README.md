@@ -14,9 +14,10 @@ It is built for plugins that need background work without pulling in a heavy que
 - 🗂️ **Dedicated, indexed tables** - no `wp_options` bloat, no `LIKE` scans.
 - 🔒 **Atomic reservation** - a compare-and-swap claim prevents double processing on every MySQL and MariaDB version, with no `SKIP LOCKED` requirement.
 - 🔁 **Retries with backoff** - configurable per job, with a failed-jobs table you can retry, list, or clear from PHP or WP-CLI.
-- ⏱️ **Delayed and named queues** - schedule work for later, at a specific time, or on a recurring interval, and route it to named queues.
+- ⏱️ **Delayed and named queues** - schedule work for later and route it to named queues.
 - 🚀 **Three ways to run** - an instant async kick, a WP-Cron watchdog safety net, and a WP-CLI worker for scale.
 - 🧩 **No runtime dependencies** - observability comes from action hooks, so nothing can conflict with the host environment.
+- 🛡️ **Job class allowlist** - restrict which classes can be unserialized for defense-in-depth against payload injection.
 - 🛡️ **Conflict-free by design** - table names and hook names are derived from a per-plugin key, so two plugins never collide.
 - 🌐 **Multisite ready** - all state is per-blog (tables, options, lock, cron), so every site runs an independent queue. See [Getting Started](docs/01-Getting-Started.md#multisite).
 
@@ -82,9 +83,6 @@ myplugin_jobs()->dispatch( new Send_Welcome_Email( 42 ) );
 // Run in five minutes.
 myplugin_jobs()->dispatch( new Send_Welcome_Email( 42 ), delay: 300 );
 
-// Run at a specific time.
-myplugin_jobs()->dispatch_at( new Send_Welcome_Email( 42 ), new DateTimeImmutable( 'tomorrow 9am', wp_timezone() ) );
-
 // Route to a named queue.
 myplugin_jobs()->on( 'emails' )->dispatch( new Send_Welcome_Email( 42 ) );
 
@@ -112,7 +110,6 @@ A WP-Cron event runs on a schedule as an always-on safety net, so the queue stil
 - [Retries and Failures](docs/05-Retries-and-Failures.md)
 - [WP-CLI](docs/06-WP-CLI.md)
 - [Configuration and Hooks](docs/07-Configuration-and-Hooks.md)
-- [Recurring Tasks](docs/08-Recurring-Tasks.md)
 
 ## Development
 

@@ -41,6 +41,17 @@ final class Config {
 	private const BACKOFF_MAX = 3_600;
 
 	/**
+	 * Longest instance key accepted by {@see Config::create()}.
+	 *
+	 * The key is embedded in table names, and MySQL caps an identifier at 64
+	 * characters. The longest suffix this class appends is `_job_failures`, so
+	 * this bound leaves room for that plus a table prefix such as `wp_12_`.
+	 * Rejecting an over-long key here turns a silent `CREATE TABLE` failure into
+	 * an immediate, actionable error.
+	 */
+	private const MAX_KEY_LENGTH = 40;
+
+	/**
 	 * Config constructor.
 	 *
 	 * @param string                  $key                 Unique instance key used as a hook and table prefix.
@@ -82,11 +93,7 @@ final class Config {
 	 * @return self The resolved configuration.
 	 */
 	public static function create( string $key, string $table_prefix, array $options = [] ): self {
-		if ( 1 !== preg_match( '/^[a-z0-9_]+$/', $key ) ) {
-			throw new InvalidArgumentException(
-				sprintf( 'Invalid instance key "%s". Use lowercase letters, numbers and underscores only.', $key )
-			);
-		}
+		self::assert_valid_key( $key );
 
 		$base = $table_prefix . $key;
 
@@ -112,6 +119,30 @@ final class Config {
 			(int) ( $options['cron_interval'] ?? 60 ),
 			$options['allowed_job_classes'] ?? true
 		);
+	}
+
+	/**
+	 * Validates an instance key.
+	 *
+	 * @param string $key The candidate key.
+	 */
+	private static function assert_valid_key( string $key ): void {
+		if ( 1 !== preg_match( '/^[a-z0-9_]+$/', $key ) ) {
+			throw new InvalidArgumentException(
+				sprintf( 'Invalid instance key "%s". Use lowercase letters, numbers and underscores only.', $key )
+			);
+		}
+
+		if ( strlen( $key ) > self::MAX_KEY_LENGTH ) {
+			throw new InvalidArgumentException(
+				sprintf(
+					'Instance key "%s" is %d characters long. Use at most %d so the derived table names stay within the database identifier limit.',
+					$key,
+					strlen( $key ),
+					self::MAX_KEY_LENGTH
+				)
+			);
+		}
 	}
 
 	/**
@@ -151,6 +182,36 @@ final class Config {
 	}
 
 	/**
+	 * Returns the WP-Cron hook name for this instance's watchdog event.
+	 *
+	 * Derived here rather than in the dispatcher so the manager can unschedule
+	 * the event on uninstall without duplicating the naming rule.
+	 *
+	 * @return string The hook name.
+	 */
+	public function get_cron_hook(): string {
+		return $this->key . '_cron_worker';
+	}
+
+	/**
+	 * Returns the cron schedule name registered for this instance's interval.
+	 *
+	 * @return string The schedule name.
+	 */
+	public function get_cron_schedule_name(): string {
+		return $this->key . '_cron_interval';
+	}
+
+	/**
+	 * Returns the transient name backing this instance's worker lock.
+	 *
+	 * @return string The transient name.
+	 */
+	public function get_lock_name(): string {
+		return $this->key . '_worker_lock';
+	}
+
+	/**
 	 * Returns the default maximum attempts per job.
 	 *
 	 * @return int The maximum attempts.
@@ -179,6 +240,11 @@ final class Config {
 
 	/**
 	 * Returns the seconds after which a stale reservation is reclaimed.
+	 *
+	 * This must comfortably exceed the runtime of the slowest job. A job still
+	 * running when its reservation is reclaimed can be picked up by a second
+	 * worker and run twice. {@see \WPTechnix\WP_Background_Jobs\Queue} enforces a
+	 * lower bound on the value it is given.
 	 *
 	 * @return int The reserve timeout.
 	 */

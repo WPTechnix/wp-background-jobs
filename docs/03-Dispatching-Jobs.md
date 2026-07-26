@@ -18,19 +18,6 @@ myplugin_jobs()->dispatch( new Send_Welcome_Email( 42 ), delay: 3600 ); // in on
 
 A delayed job does not trigger the instant async kick, since there is nothing to run yet. It is picked up by the WP-Cron watchdog once its delay has elapsed, so the effective start latency for a delayed job is its delay plus up to one `cron_interval` (60 seconds by default). See [How Processing Works](04-How-Processing-Works.md).
 
-## Schedule for a specific time
-
-When you have an absolute moment rather than a duration, pass a `DateTimeInterface` to `dispatch_at()`:
-
-```php
-myplugin_jobs()->dispatch_at(
-    new Send_Welcome_Email( 42 ),
-    new DateTimeImmutable( '2026-08-01 09:00:00', wp_timezone() )
-);
-```
-
-The instant is absolute: the object's timezone is respected, and a time already in the past runs as soon as possible (it is treated as no delay). Internally this is the same mechanism as `dispatch( $job, $delay )`, so all the delayed-job behaviour above applies. `dispatch_many_at()` and the queue chain (`$jobs->on( 'emails' )->dispatch_at( $job, $when )`) work the same way.
-
 ## Named queues
 
 Queues are just labels that let you group and inspect work separately. The default worker drains every queue, so you do not need a separate worker per queue.
@@ -66,7 +53,6 @@ myplugin_jobs()->dispatch_many( $jobs );
 
 `dispatch_many()` returns the number of jobs inserted. Because it is a bulk operation (chunked internally), it does not assign an id back onto each job object, so do not rely on `get_id()` after calling it. Use `dispatch()` when you need the id of an individual job.
 
-
 ### The self-chaining pattern
 
 If you are iterating a source you cannot enumerate up front (for example paging through a remote API), have a job queue the next page as its final step. Each job does a bounded amount of work and hands off to the next, so the run spans many short requests and never times out.
@@ -94,3 +80,7 @@ final class Import_Page extends Job {
 // Kick off the import.
 myplugin_jobs()->dispatch( new Import_Page( 1 ) );
 ```
+
+---
+
+← [Defining Jobs](02-Defining-Jobs.md) | [How Processing Works](04-How-Processing-Works.md) →

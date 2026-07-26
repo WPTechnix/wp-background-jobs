@@ -12,8 +12,10 @@ namespace WPTechnix\WP_Background_Jobs\Contracts;
  *
  * A dispatcher decides how the worker is started after a job is queued. The
  * library ships an asynchronous loopback dispatcher, a WP-Cron watchdog, and a
- * synchronous dispatcher for tests. Implement this interface to plug in a custom
- * transport such as a real queue service.
+ * synchronous dispatcher for tests; which of them a manager uses is chosen with
+ * the `driver` option. The interface exists to keep those three interchangeable
+ * behind one contract. There is no public registration point for a fourth, so
+ * treat it as an internal seam rather than a supported extension hook.
  */
 interface Dispatcher_Interface {
 
@@ -25,9 +27,10 @@ interface Dispatcher_Interface {
 	public function schedule(): void;
 
 	/**
-	 * Requests that the worker runs as soon as possible for the given queue.
+	 * Requests that the worker runs as soon as possible.
 	 *
-	 * @param string $queue The queue that received new work.
+	 * @param string $queue Advisory signal indicating which queue received new work.
+	 *                      Implementations may choose to process all queues to prevent starvation.
 	 */
 	public function dispatch( string $queue ): void;
 }

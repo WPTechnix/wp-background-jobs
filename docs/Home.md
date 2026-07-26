@@ -1,6 +1,6 @@
 # WP Background Jobs
 
-A simple, reliable background job queue for WordPress plugins, with zero runtime dependencies.
+A simple, reliable background job queue for WordPress plugins. Define a job, dispatch it, and let it run outside the current request, with zero runtime dependencies.
 
 Use it when a plugin needs to move work out of the current request: sending email, calling remote APIs, processing imports, rebuilding caches, or anything else that should not block a page load.
 
@@ -21,4 +21,3 @@ Use it when a plugin needs to move work out of the current request: sending emai
 - [Retries and Failures](05-Retries-and-Failures.md)
 - [WP-CLI](06-WP-CLI.md)
 - [Configuration and Hooks](07-Configuration-and-Hooks.md)
-- [Recurring Tasks](08-Recurring-Tasks.md)

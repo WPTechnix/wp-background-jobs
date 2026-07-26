@@ -53,14 +53,13 @@ final class Cron_Dispatcher implements Dispatcher_Interface {
 		private Config $config,
 		private Lock $lock
 	) {
-		$this->hook          = $config->get_key() . '_cron_worker';
-		$this->schedule_name = $config->get_key() . '_cron_interval';
+		$this->hook          = $config->get_cron_hook();
+		$this->schedule_name = $config->get_cron_schedule_name();
 	}
 
 	/** @inheritDoc */
 	#[Override]
 	public function schedule(): void {
-		add_filter( 'cron_schedules', [ $this, 'register_schedule' ] );
 		add_action( $this->hook, [ $this, 'run_worker' ] );
 		$this->ensure_event();
 	}
@@ -118,8 +117,17 @@ final class Cron_Dispatcher implements Dispatcher_Interface {
 
 	/**
 	 * Schedules the recurring event when it is not already scheduled.
+	 *
+	 * The custom interval is registered here rather than only in
+	 * {@see Cron_Dispatcher::schedule()} because `wp_schedule_event()` rejects a
+	 * recurrence WordPress does not know about. A plugin that queues a job before
+	 * the manager has booted would otherwise lose its watchdog entirely, and the
+	 * watchdog is what keeps the queue moving when loopback requests are blocked.
+	 * Re-adding the same callback is a no-op in WordPress.
 	 */
 	private function ensure_event(): void {
+		add_filter( 'cron_schedules', [ $this, 'register_schedule' ] );
+
 		if ( false !== wp_next_scheduled( $this->hook ) ) {
 			return;
 		}

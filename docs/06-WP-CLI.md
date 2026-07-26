@@ -77,3 +77,7 @@ define( 'DISABLE_WP_CRON', true );
 * * * * * cd /var/www/site && wp cron event run --due-now --quiet
 * * * * * cd /var/www/site && wp myplugin work --quiet
 ```
+
+---
+
+← [Retries and Failures](05-Retries-and-Failures.md) | [Configuration and Hooks](07-Configuration-and-Hooks.md) →

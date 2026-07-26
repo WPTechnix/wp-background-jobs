@@ -14,14 +14,15 @@ use WPTechnix\WP_Background_Jobs\Contracts\Job_Interface;
 use WPTechnix\WP_Background_Jobs\Contracts\Queue_Interface;
 use WPTechnix\WP_Background_Jobs\Exceptions\Max_Attempts_Exceeded_Exception;
 use WPTechnix\WP_Background_Jobs\Support\Config;
+use WPTechnix\WP_Background_Jobs\Support\Memory;
 
 /**
  * Class Worker.
  *
- * Drains jobs from the queue, catching every {@see Throwable} so a single bad
- * job can never fatally stop the run. Failed jobs are retried with backoff until
- * they exhaust their attempts, at which point they are moved to the failures
- * table.
+ * Drains jobs from the queue, catching every {@see Throwable} raised while a job
+ * runs so a single bad job can never fatally stop the run. Failed jobs are
+ * retried with backoff until they exhaust their attempts, at which point they
+ * are moved to the failures table.
  */
 final class Worker {
 
@@ -29,11 +30,22 @@ final class Worker {
 	 * Hard ceiling for the resolved maximum attempts.
 	 *
 	 * The `attempts` column is `TINYINT(3) UNSIGNED`, so a job's attempt count
-	 * saturates at 255. A configured maximum above that could never be reached,
-	 * leaving a perpetually failing job to retry forever, so the resolved value is
-	 * capped here to keep the retirement path reachable.
+	 * saturates at 255. {@see Worker::process()} retires a job that crashed the
+	 * process on every attempt once its count passes the maximum, which needs one
+	 * countable increment above that maximum. Capping at 254 keeps that increment
+	 * within the column's range, so the retirement path stays reachable and the
+	 * reserving `attempts = attempts + 1` never overflows.
 	 */
-	private const MAX_ATTEMPTS_CEILING = 255;
+	private const MAX_ATTEMPTS_CEILING = 254;
+
+	/**
+	 * Smallest usable fraction of the PHP memory limit.
+	 *
+	 * {@see Config} rejects a non-positive fraction when the manager is built,
+	 * but the runtime filter bypasses that. This floor keeps a stray filter from
+	 * putting the ceiling at zero, which would stop every run after one job.
+	 */
+	private const MIN_MEMORY_FACTOR = 0.05;
 
 	/**
 	 * The queue to process.
@@ -111,16 +123,22 @@ final class Worker {
 			return;
 		}
 
-		do_action( "{$key}_job_processing", $job );
-
+		// The processing hook runs inside the guard because a listener that throws
+		// has stopped the job from starting. Treating that as a failed attempt
+		// retries the job instead of aborting the whole run and leaving the
+		// reservation stranded until it times out.
 		try {
+			do_action( "{$key}_job_processing", $job );
 			$job->handle();
 		} catch ( Throwable $exception ) {
 			$this->handle_failure( $job, $exception, $max );
 			return;
 		}
 
-		$this->queue->delete( $job );
+		if ( ! $this->queue->delete( $job ) ) {
+			return;
+		}
+
 		do_action( "{$key}_job_processed", $job );
 	}
 
@@ -150,11 +168,11 @@ final class Worker {
 	 * Resolves the effective maximum attempts for a job.
 	 *
 	 * The result is clamped to between 1 and {@see Worker::MAX_ATTEMPTS_CEILING},
-	 * the largest value the `attempts` column can hold.
+	 * one below the column maximum so an increment never overflows.
 	 *
 	 * @param Job_Interface $job The job being evaluated.
 	 *
-	 * @return int The maximum number of attempts, between 1 and 255.
+	 * @return int The maximum number of attempts, between 1 and 254.
 	 */
 	private function resolve_max_attempts( Job_Interface $job ): int {
 		$max = $job->get_max_attempts();
@@ -224,10 +242,15 @@ final class Worker {
 	/**
 	 * Checks whether the memory budget has been reached.
 	 *
+	 * The filtered fraction is clamped the same way the configured one is. A
+	 * filter returning zero or a negative number would otherwise put the ceiling
+	 * at or below zero and stop every run after a single job.
+	 *
 	 * @return bool True when memory usage exceeds the configured fraction.
 	 */
 	private function memory_exceeded(): bool {
 		$factor  = (float) apply_filters( "{$this->config->get_key()}_memory_factor", $this->config->get_memory_factor() );
+		$factor  = min( 1.0, max( self::MIN_MEMORY_FACTOR, $factor ) );
 		$ceiling = (float) $this->get_memory_limit() * $factor;
 
 		return (float) memory_get_usage( true ) >= $ceiling;
@@ -239,40 +262,6 @@ final class Worker {
 	 * @return int The memory limit in bytes.
 	 */
 	private function get_memory_limit(): int {
-		$limit = ini_get( 'memory_limit' );
-
-		if ( false === $limit || '' === $limit || '-1' === $limit ) {
-			return 1_024 * 1_024 * 1_024;
-		}
-
-		return $this->parse_bytes( $limit );
-	}
-
-	/**
-	 * Converts a PHP shorthand byte value (for example `256M`) to bytes.
-	 *
-	 * @param string $value The shorthand value.
-	 *
-	 * @return int The number of bytes.
-	 */
-	private function parse_bytes( string $value ): int {
-		$value = trim( $value );
-		if ( '' === $value ) {
-			return 0;
-		}
-
-		$unit        = strtolower( $value[ strlen( $value ) - 1 ] );
-		$bytes       = (int) $value;
-		$multipliers = [
-			'g' => 1_024 ** 3,
-			'm' => 1_024 ** 2,
-			'k' => 1_024,
-		];
-
-		if ( isset( $multipliers[ $unit ] ) ) {
-			return $bytes * $multipliers[ $unit ];
-		}
-
-		return $bytes;
+		return Memory::get_limit();
 	}
 }

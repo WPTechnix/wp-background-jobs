@@ -43,6 +43,17 @@ final class Queue implements Queue_Interface {
 	private const INSERT_CHUNK_SIZE = 500;
 
 	/**
+	 * Lower bound, in seconds, for the reserve timeout.
+	 *
+	 * {@see Queue::reclaim()} frees every reservation older than the timeout. A
+	 * zero or negative value would place that threshold at or after the current
+	 * time and free reservations held by workers that are still running them,
+	 * letting a second worker execute the same job. Clamping here keeps that
+	 * impossible however the queue is constructed.
+	 */
+	private const MIN_RESERVE_TIMEOUT = 30;
+
+	/**
 	 * WordPress database object.
 	 */
 	private wpdb $wpdb;
@@ -79,7 +90,8 @@ final class Queue implements Queue_Interface {
 	 * @param string     $jobs_table      Full name of the jobs table.
 	 * @param string     $failures_table  Full name of the failures table.
 	 * @param Serializer $serializer      Serializer used to store and restore jobs.
-	 * @param int        $reserve_timeout Seconds before a reservation is reclaimed.
+	 * @param int        $reserve_timeout Seconds before a reservation is reclaimed,
+	 *                                    clamped to at least 30.
 	 */
 	public function __construct(
 		wpdb $wpdb,
@@ -95,10 +107,12 @@ final class Queue implements Queue_Interface {
 		$this->jobs_table      = $jobs_table;
 		$this->failures_table  = $failures_table;
 		$this->serializer      = $serializer;
-		$this->reserve_timeout = $reserve_timeout;
+		$this->reserve_timeout = max( self::MIN_RESERVE_TIMEOUT, $reserve_timeout );
 	}
 
-	/** @inheritDoc */
+	/**
+	 *  @inheritDoc
+	 */
 	#[Override]
 	public function push( Job_Interface $job, int $delay = 0 ): int|false {
 		$result = $this->wpdb->insert(
@@ -123,7 +137,9 @@ final class Queue implements Queue_Interface {
 		return $id;
 	}
 
-	/** @inheritDoc */
+	/**
+	 *  @inheritDoc
+	 */
 	#[Override]
 	public function push_many( array $jobs, int $delay = 0 ): int {
 		if ( [] === $jobs ) {
@@ -177,12 +193,15 @@ final class Queue implements Queue_Interface {
 		return is_int( $result ) ? $result : 0;
 	}
 
-	/** @inheritDoc */
+	/**
+	 *  @inheritDoc
+	 */
 	#[Override]
 	public function pop( ?string $queue = null ): ?Job_Interface {
 		// Reclaiming only becomes meaningful once per reserve window, so throttle
-		// it rather than scanning the table before every single popped job.
-		if ( time() - $this->last_reclaim_at >= max( 1, $this->reserve_timeout ) ) {
+		// it rather than scanning the table before every single popped job. The
+		// zero initial value makes the first pop of a request always reclaim.
+		if ( time() - $this->last_reclaim_at >= $this->reserve_timeout ) {
 			$this->reclaim( $queue );
 			$this->last_reclaim_at = time();
 		}
@@ -209,7 +228,9 @@ final class Queue implements Queue_Interface {
 		return null;
 	}
 
-	/** @inheritDoc */
+	/**
+	 *  @inheritDoc
+	 */
 	#[Override]
 	public function delete( Job_Interface $job ): bool {
 		$id = $job->get_id();
@@ -220,7 +241,9 @@ final class Queue implements Queue_Interface {
 		return false !== $this->wpdb->delete( $this->jobs_table, [ 'id' => $id ], [ '%d' ] );
 	}
 
-	/** @inheritDoc */
+	/**
+	 *  @inheritDoc
+	 */
 	#[Override]
 	public function release( Job_Interface $job, int $delay = 0 ): bool {
 		$id = $job->get_id();
@@ -244,7 +267,9 @@ final class Queue implements Queue_Interface {
 		return false !== $result;
 	}
 
-	/** @inheritDoc */
+	/**
+	 *  @inheritDoc
+	 */
 	#[Override]
 	public function fail( Job_Interface $job, Throwable $exception ): bool {
 		$insert = $this->wpdb->insert(
@@ -262,12 +287,12 @@ final class Queue implements Queue_Interface {
 			return false;
 		}
 
-		$this->delete( $job );
-
-		return true;
+		return $this->delete( $job );
 	}
 
-	/** @inheritDoc */
+	/**
+	 *  @inheritDoc
+	 */
 	#[Override]
 	public function count( ?string $queue = null ): int {
 		if ( null === $queue ) {
@@ -281,7 +306,9 @@ final class Queue implements Queue_Interface {
 		return (int) $total;
 	}
 
-	/** @inheritDoc */
+	/**
+	 *  @inheritDoc
+	 */
 	#[Override]
 	public function count_available( ?string $queue = null ): int {
 		$now = $this->now();
@@ -299,7 +326,9 @@ final class Queue implements Queue_Interface {
 		return (int) $total;
 	}
 
-	/** @inheritDoc */
+	/**
+	 *  @inheritDoc
+	 */
 	#[Override]
 	public function is_empty( ?string $queue = null ): bool {
 		return 0 === $this->count( $queue );
@@ -374,12 +403,20 @@ final class Queue implements Queue_Interface {
 			// @phpstan-ignore-next-line
 			$moved = $this->wpdb->query( (string) $this->wpdb->prepare( $insert_sql, $now, $now, $max_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
 
+			if ( false === $moved ) {
+				return 0;
+			}
+
 			// @phpstan-ignore-next-line
 			$this->wpdb->query( (string) $this->wpdb->prepare( "DELETE FROM {$this->failures_table} WHERE id <= %d", $max_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
 		} else {
 			$insert_sql = "INSERT INTO {$this->jobs_table} (`queue`, `payload`, `attempts`, `available_at`, `created_at`) SELECT queue, payload, 0, %s, %s FROM {$this->failures_table} WHERE id <= %d AND queue = %s";
 			// @phpstan-ignore-next-line
 			$moved = $this->wpdb->query( (string) $this->wpdb->prepare( $insert_sql, $now, $now, $max_id, $queue ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+
+			if ( false === $moved ) {
+				return 0;
+			}
 
 			// @phpstan-ignore-next-line
 			$this->wpdb->query( (string) $this->wpdb->prepare( "DELETE FROM {$this->failures_table} WHERE id <= %d AND queue = %s", $max_id, $queue ) ); // phpcs:ignore WordPress.DB.PreparedSQL
@@ -407,7 +444,9 @@ final class Queue implements Queue_Interface {
 		return is_int( $result ) ? $result : 0;
 	}
 
-	/** @inheritDoc */
+	/**
+	 *  @inheritDoc
+	 */
 	#[Override]
 	public function purge( ?string $queue = null ): int {
 		if ( null === $queue ) {
@@ -421,7 +460,9 @@ final class Queue implements Queue_Interface {
 		return is_int( $result ) ? $result : 0;
 	}
 
-	/** @inheritDoc */
+	/**
+	 *  @inheritDoc
+	 */
 	#[Override]
 	public function reclaim( ?string $queue = null ): int {
 		$threshold = $this->now( -$this->reserve_timeout );
@@ -524,7 +565,7 @@ final class Queue implements Queue_Interface {
 	 * @param string $payload The raw serialized payload.
 	 */
 	private function fail_raw( int $id, string $queue, string $payload ): void {
-		$this->wpdb->insert(
+		$result = $this->wpdb->insert(
 			$this->failures_table,
 			[
 				'queue'     => $queue,
@@ -536,6 +577,10 @@ final class Queue implements Queue_Interface {
 			],
 			[ '%s', '%s', '%s', '%s' ]
 		);
+
+		if ( false === $result ) {
+			return;
+		}
 
 		$this->wpdb->delete( $this->jobs_table, [ 'id' => $id ], [ '%d' ] );
 	}

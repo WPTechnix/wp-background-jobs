@@ -10,64 +10,51 @@ use WPTechnix\WP_Background_Jobs\Contracts\Job_Interface;
 use WPTechnix\WP_Background_Jobs\Contracts\Queue_Interface;
 
 /**
- * In-memory queue used to exercise the worker deterministically without a
- * database. Reservation is simulated: `pop()` increments attempts (as the real
- * compare-and-swap claim does) and hides the job so it is not popped again in
- * the same run.
+ * In-memory stand-in for {@see \WPTechnix\WP_Background_Jobs\Queue}.
+ *
+ * Mirrors the behaviours the worker and dispatchers depend on, including the
+ * real queue's throttled reclaim inside pop(): a fake that never reclaims would
+ * let tests pass while stale reservations went unrecovered in production.
  */
 class Fake_Queue implements Queue_Interface
 {
 	/**
-	 * Pending jobs keyed by id. A non-null `reserved` timestamp mimics a held
-	 * reservation, so the entry is hidden from `pop()` and `count_available()`
-	 * until it is released, reclaimed, or deleted.
+	 * Pending jobs keyed by id.
 	 *
 	 * @var array<int, array{job: Job_Interface, available: int, reserved: int|null}>
 	 */
 	private array $jobs = [];
 
-	/**
-	 * Seconds after which a reservation is treated as stale by {@see Fake_Queue::reclaim()}.
-	 */
 	private int $reserve_timeout = 300;
 
-	/**
-	 * Number of times {@see Fake_Queue::reclaim()} has been called.
-	 */
+	private int $last_reclaim_at = 0;
+
 	public int $reclaim_calls = 0;
 
 	/**
-	 * Failed jobs recorded by {@see Fake_Queue::fail()}.
-	 *
 	 * @var list<array{job: Job_Interface, exception: Throwable}>
 	 */
 	public array $failed = [];
 
 	/**
-	 * Release records as `[id, delay]` produced by {@see Fake_Queue::release()}.
-	 *
 	 * @var list<array{id: int, delay: int}>
 	 */
 	public array $released = [];
 
+	public bool $fail_on_delete = false;
+
 	private int $next_id = 1;
 
-	/** @inheritDoc */
 	#[Override]
 	public function push(Job_Interface $job, int $delay = 0): int|false
 	{
 		$id = $this->next_id++;
 		$job->set_id($id);
-		$job->set_attempts(0);
-		$this->jobs[$id] = ['job' => $job, 'available' => time() + $delay, 'reserved' => null];
+		$this->jobs[$id] = ['job' => $job, 'available' => time() + max(0, $delay), 'reserved' => null];
 
 		return $id;
 	}
 
-	/**
-	 * Injects a job that is already reserved and whose reservation is stale,
-	 * mimicking a worker that died mid-job. Used to exercise reclaim behaviour.
-	 */
 	public function push_stale_reserved(Job_Interface $job): int
 	{
 		$id = (int) $this->push($job);
@@ -76,7 +63,6 @@ class Fake_Queue implements Queue_Interface
 		return $id;
 	}
 
-	/** @inheritDoc */
 	#[Override]
 	public function push_many(array $jobs, int $delay = 0): int
 	{
@@ -90,10 +76,16 @@ class Fake_Queue implements Queue_Interface
 		return $count;
 	}
 
-	/** @inheritDoc */
 	#[Override]
 	public function pop(?string $queue = null): ?Job_Interface
 	{
+		// Matches Queue::pop(), which reclaims once per reserve window before
+		// looking for work so a run recovers reservations a crashed worker left.
+		if (time() - $this->last_reclaim_at >= $this->reserve_timeout) {
+			$this->reclaim($queue);
+			$this->last_reclaim_at = time();
+		}
+
 		$now = time();
 		foreach ($this->jobs as $id => $entry) {
 			if (null !== $entry['reserved'] || $entry['available'] > $now) {
@@ -105,7 +97,6 @@ class Fake_Queue implements Queue_Interface
 
 			$job = $entry['job'];
 			$job->set_attempts($job->get_attempts() + 1);
-			// Reserve the job so it is not popped again until released or reclaimed.
 			$this->jobs[$id]['reserved'] = $now;
 
 			return $job;
@@ -114,10 +105,13 @@ class Fake_Queue implements Queue_Interface
 		return null;
 	}
 
-	/** @inheritDoc */
 	#[Override]
 	public function delete(Job_Interface $job): bool
 	{
+		if ($this->fail_on_delete) {
+			return false;
+		}
+
 		$id = $job->get_id();
 		if (null === $id || ! isset($this->jobs[$id])) {
 			return false;
@@ -128,7 +122,6 @@ class Fake_Queue implements Queue_Interface
 		return true;
 	}
 
-	/** @inheritDoc */
 	#[Override]
 	public function release(Job_Interface $job, int $delay = 0): bool
 	{
@@ -137,6 +130,7 @@ class Fake_Queue implements Queue_Interface
 			return false;
 		}
 
+		$this->jobs[$id]['job'] = $job;
 		$this->jobs[$id]['available'] = time() + $delay;
 		$this->jobs[$id]['reserved'] = null;
 		$this->released[] = ['id' => $id, 'delay' => $delay];
@@ -144,7 +138,6 @@ class Fake_Queue implements Queue_Interface
 		return true;
 	}
 
-	/** @inheritDoc */
 	#[Override]
 	public function reclaim(?string $queue = null): int
 	{
@@ -167,7 +160,6 @@ class Fake_Queue implements Queue_Interface
 		return $count;
 	}
 
-	/** @inheritDoc */
 	#[Override]
 	public function fail(Job_Interface $job, Throwable $exception): bool
 	{
@@ -181,7 +173,6 @@ class Fake_Queue implements Queue_Interface
 		return true;
 	}
 
-	/** @inheritDoc */
 	#[Override]
 	public function count(?string $queue = null): int
 	{
@@ -199,7 +190,6 @@ class Fake_Queue implements Queue_Interface
 		return $total;
 	}
 
-	/** @inheritDoc */
 	#[Override]
 	public function count_available(?string $queue = null): int
 	{
@@ -218,14 +208,12 @@ class Fake_Queue implements Queue_Interface
 		return $total;
 	}
 
-	/** @inheritDoc */
 	#[Override]
 	public function is_empty(?string $queue = null): bool
 	{
 		return 0 === $this->count($queue);
 	}
 
-	/** @inheritDoc */
 	#[Override]
 	public function purge(?string $queue = null): int
 	{

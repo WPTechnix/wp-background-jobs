@@ -17,6 +17,10 @@ use WPTechnix\WP_Background_Jobs\Worker;
  * Processes jobs immediately in the same request. Intended for local
  * development and automated tests where deterministic, synchronous behaviour is
  * easier to reason about than background execution.
+ *
+ * Like the background dispatchers it drains every queue rather than only the one
+ * that received work, so a run behaves the same here as it does in production
+ * and a queue nothing is being dispatched to cannot starve.
  */
 final class Sync_Dispatcher implements Dispatcher_Interface {
 
@@ -37,6 +41,7 @@ final class Sync_Dispatcher implements Dispatcher_Interface {
 	/** @inheritDoc */
 	#[Override]
 	public function dispatch( string $queue ): void {
-		$this->worker->run( '' === $queue ? null : $queue );
+		unset( $queue );
+		$this->worker->run( null );
 	}
 }

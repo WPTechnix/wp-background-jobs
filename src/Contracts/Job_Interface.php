@@ -64,7 +64,7 @@ interface Job_Interface {
 	public function set_id( int $id ): void;
 
 	/**
-	 * Returns how many times this job has been attempted.
+	 * Returns the current attempt number (1 for the first execution).
 	 *
 	 * @return int The attempt count.
 	 */

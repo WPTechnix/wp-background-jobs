@@ -8,9 +8,6 @@ use Override;
 use RuntimeException;
 use WPTechnix\WP_Background_Jobs\Job;
 
-/**
- * A job that always throws, used to exercise retry and failure handling.
- */
 final class Throwing_Job extends Job
 {
 	private int $max_attempts;
@@ -23,21 +20,18 @@ final class Throwing_Job extends Job
 		$this->backoff = $backoff;
 	}
 
-	/** @inheritDoc */
 	#[Override]
 	public function handle(): void
 	{
 		throw new RuntimeException('boom');
 	}
 
-	/** @inheritDoc */
 	#[Override]
 	public function get_max_attempts(): int
 	{
 		return $this->max_attempts;
 	}
 
-	/** @inheritDoc */
 	#[Override]
 	public function get_backoff(int $attempt): int
 	{

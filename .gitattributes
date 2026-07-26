@@ -21,3 +21,4 @@
 /phpcs.xml.dist        export-ignore
 /phpstan.neon.dist     export-ignore
 /phpunit.xml.dist      export-ignore
+/patchwork.json        export-ignore

@@ -1,6 +1,6 @@
 # Defining Jobs
 
-A job is a small class that extends `WPTechnix\WP_Background_Jobs\Job` and implements `handle()`. Its properties are the payload: they are serialized when the job is queued and restored when it runs.
+A job is a small class that extends `WPTechnix\WP_Background_Jobs\Job` and implements `handle()`. Its properties are the payload: they are serialized (converted to a storable form) when the job is queued and restored when it runs.
 
 ```php
 use WPTechnix\WP_Background_Jobs\Job;
@@ -94,3 +94,7 @@ final class Sync_Order_To_Crm extends Job {
     }
 }
 ```
+
+---
+
+← [Getting Started](01-Getting-Started.md) | [Dispatching Jobs](03-Dispatching-Jobs.md) →

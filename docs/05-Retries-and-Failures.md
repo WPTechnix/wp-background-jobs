@@ -80,6 +80,9 @@ $jobs->count_pending();   // jobs waiting in the queue
 $jobs->count_failed();    // jobs in the failures table
 $jobs->is_empty();        // true when nothing is pending
 
+$jobs->purge_pending();            // delete all pending jobs
+$jobs->purge_pending( 'emails' );  // only the "emails" queue
+
 $jobs->count_pending( 'emails' ); // scoped to a named queue
 ```
 
@@ -94,3 +97,7 @@ wp myplugin status
 ```
 
 See [WP-CLI](06-WP-CLI.md).
+
+---
+
+← [How Processing Works](04-How-Processing-Works.md) | [WP-CLI](06-WP-CLI.md) →

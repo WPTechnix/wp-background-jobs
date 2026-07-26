@@ -2,6 +2,8 @@
 
 ## The life of a job
 
+With the default async driver, a dispatched job moves through these stages:
+
 1. `dispatch()` inserts a row into the jobs table with an `available_at` timestamp (now, or now plus the delay).
 2. Once per request, the manager fires a single non-blocking request to `admin-ajax.php`. This starts a worker in a separate PHP process and does not block the request that dispatched the job.
 3. The worker reserves and runs jobs one at a time until the queue is empty or it reaches its time or memory budget.
@@ -17,9 +19,11 @@ The worker claims a job with a compare-and-swap update:
 
 Because the conditional update is atomic, two workers racing for the same job cannot both win. This holds on every MySQL and MariaDB version, with no dependence on `SELECT ... FOR UPDATE SKIP LOCKED`. Attempts are incremented at claim time, so even a job that fatally crashes the process still counts as an attempt and cannot loop forever.
 
+What this guarantees for your jobs: even if two workers try to pick up the same job at the same instant, only one will succeed. You never need to worry about the same email being sent twice or the same payment being processed twice.
+
 ## The three drivers
 
-The `driver` option selects how work is started. The default is `async`.
+The `driver` option selects how work is started. The default is `async`. An unrecognised value is rejected with `InvalidArgumentException` rather than silently falling back, because processing jobs synchronously on a site that asked for async behaviour is the kind of difference that only shows up much later.
 
 ### async (default)
 
@@ -40,7 +44,9 @@ Background_Jobs::create( $wpdb, 'myplugin', [ 'driver' => 'cron' ] );
 
 ### sync
 
-Runs each job inline, in the same request, at dispatch time. Intended for local development and tests where deterministic behaviour is easier to reason about.
+Runs each job inline, in the same request, at dispatch time. Like the other drivers, it drains every queue rather than only the one that received work, so a run behaves the same here as it does in production and a queue nothing is being dispatched to cannot starve.
+
+Intended for local development and automated tests where deterministic, synchronous behaviour is easier to reason about than background execution.
 
 ```php
 Background_Jobs::create( $wpdb, 'myplugin', [ 'driver' => 'sync' ] );
@@ -57,8 +63,12 @@ Both are configurable per instance and per request. See [Configuration and Hooks
 
 ## Locking
 
-A short-lived blog-local transient lock prevents redundant overlapping worker runs. This is an optimisation, not the correctness guarantee: the per-job compare-and-swap reservation is what actually prevents double processing, so a lost lock race is harmless. On multisite the lock is per-blog, matching the per-blog job tables, so two blogs sharing an instance key never serialize each other's workers.
+A short-lived blog-local transient lock prevents redundant overlapping worker runs. This is an optimisation, not the correctness guarantee: the per-job compare-and-swap reservation is what actually prevents double processing, so a lost lock race is harmless. On multisite the lock is per-blog, matching the per-blog job tables, so two blogs sharing an instance key never block each other's workers.
 
 ## Scaling up
 
 For large or steady backlogs, run the WP-CLI worker from a system cron or a process manager rather than relying on loopback and WP-Cron. See [WP-CLI](06-WP-CLI.md).
+
+---
+
+← [Dispatching Jobs](03-Dispatching-Jobs.md) | [Retries and Failures](05-Retries-and-Failures.md) →

@@ -19,11 +19,11 @@ $jobs = Background_Jobs::create( $wpdb, 'myplugin', [
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `driver` | `'async'` \| `'cron'` \| `'sync'` | `'async'` | How the worker is started. See [How Processing Works](04-How-Processing-Works.md). |
+| `driver` | `'async'` \| `'cron'` \| `'sync'` | `'async'` | How the worker is started. An unrecognised value throws `InvalidArgumentException`. See [How Processing Works](04-How-Processing-Works.md). |
 | `max_attempts` | int | `3` | Default attempts before a job is treated as failed. |
 | `time_limit` | int (seconds) | `20` | How long a single worker run may spend processing. |
 | `memory_factor` | float | `0.8` | Fraction of the PHP memory limit a worker may use before stopping. |
-| `reserve_timeout` | int (seconds) | `300` | How long a reservation is held before a stalled job is reclaimed. Set this above your longest expected job runtime: a job that runs longer than the reservation can be reclaimed and started again in parallel. |
+| `reserve_timeout` | int (seconds) | `300` | How long a reservation is held before a stalled job is reclaimed. Floored to 30 seconds. Set this above your longest expected job runtime: a job that runs longer than the reservation can be reclaimed and started again in parallel. |
 | `lock_time` | int (seconds) | `300` | How long the worker stampede lock is held. |
 | `cron_interval` | int (seconds) | `60` | How often the WP-Cron watchdog runs. Floored to 30 seconds. |
 | `allowed_job_classes` | `array` \| `bool` | `true` | Classes allowed when restoring a job from storage. See below. |
@@ -55,6 +55,7 @@ add_action( 'myplugin_job_processed', static function ( $job ) {
 | `myplugin_time_limit` | int (seconds) | none |
 | `myplugin_memory_factor` | float | none |
 | `myplugin_cron_interval` | int (seconds) | none |
+| `myplugin_loopback_args` | array | none |
 | `myplugin_loopback_sslverify` | bool | none |
 
 ```php
@@ -79,4 +80,8 @@ Any payload that resolves to a class outside the list is moved to the failures t
 
 ## Advanced wiring
 
-For custom transports, the building blocks are public. `get_queue()`, `get_worker()`, `get_config()`, and `get_scheduler()` expose the queue, the worker, the resolved configuration, and the recurring-task scheduler, and `Dispatcher_Interface` defines the contract for starting a worker. You can implement the interface and drive `$jobs->get_worker()->run()` from your own trigger (for example a message from an external queue service) instead of, or alongside, the built-in drivers.
+For custom transports, the building blocks are public. `get_queue()`, `get_worker()`, and `get_config()` expose the queue, the worker, and the resolved configuration. `Dispatcher_Interface` defines the contract for starting a worker. You can implement the interface and drive `$jobs->get_worker()->run()` from your own trigger (for example a message from an external queue service) instead of, or alongside, the built-in drivers.
+
+---
+
+← [WP-CLI](06-WP-CLI.md) | [Home](Home.md) →

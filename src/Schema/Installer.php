@@ -23,7 +23,7 @@ final class Installer {
 	/**
 	 * Current schema version. Increment when the table structure changes.
 	 */
-	private const DB_VERSION = 100_001;
+	private const DB_VERSION = 100_003;
 
 	/**
 	 * WordPress database object.
@@ -75,6 +75,21 @@ final class Installer {
 		}
 
 		$this->run_schema_update();
+
+		// dbDelta reports problems by returning messages rather than by throwing,
+		// so a CREATE TABLE refused for want of privileges would otherwise be
+		// recorded as a successful install and never retried, leaving every queue
+		// operation to fail silently against tables that do not exist.
+		$missing = $this->missing_tables();
+		if ( [] !== $missing ) {
+			throw new RuntimeException(
+				sprintf(
+					'Failed to create the background jobs table(s): %s. Check that the database user may create tables.',
+					implode( ', ', $missing )
+				)
+			);
+		}
+
 		update_option( $this->version_option, self::DB_VERSION );
 	}
 
@@ -98,23 +113,27 @@ final class Installer {
 	private function run_schema_update(): void {
 		$charset_collate = $this->wpdb->get_charset_collate();
 
+		// The payload columns are binary. PHP's serialize() emits raw bytes for any
+		// job property holding non UTF-8 data, and a text column under utf8mb4
+		// would have that stripped or truncated on the way in, so the row would
+		// insert cleanly and then fail to unserialize on the way out.
 		$jobs_sql = "CREATE TABLE {$this->jobs_table} (
 			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
 			queue VARCHAR(191) NOT NULL DEFAULT 'default',
-			payload LONGTEXT NOT NULL,
+			payload LONGBLOB NOT NULL,
 			attempts TINYINT(3) UNSIGNED NOT NULL DEFAULT 0,
 			reserved_at DATETIME NULL DEFAULT NULL,
 			available_at DATETIME NOT NULL,
 			created_at DATETIME NOT NULL,
 			PRIMARY KEY  (id),
 			KEY queue_reserved_available (queue, reserved_at, available_at),
-			KEY reserved_available (reserved_at, available_at)
+			KEY reserved_available (available_at, reserved_at)
 		) {$charset_collate};";
 
 		$failures_sql = "CREATE TABLE {$this->failures_table} (
 			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
 			queue VARCHAR(191) NOT NULL,
-			payload LONGTEXT NOT NULL,
+			payload LONGBLOB NOT NULL,
 			exception LONGTEXT NULL,
 			failed_at DATETIME NOT NULL,
 			PRIMARY KEY  (id),
@@ -130,6 +149,33 @@ final class Installer {
 
 		dbDelta( $jobs_sql );
 		dbDelta( $failures_sql );
+	}
+
+	/**
+	 * Returns the tables that do not exist in the database.
+	 *
+	 * @return array<int, string> The missing table names, empty when both exist.
+	 */
+	private function missing_tables(): array {
+		$missing = [];
+
+		foreach ( [ $this->jobs_table, $this->failures_table ] as $table ) {
+			// Table names contain underscores, which LIKE would treat as single
+			// character wildcards and let a differently named table answer for the
+			// one being checked.
+			$pattern = $this->wpdb->esc_like( $table );
+
+			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			$found = $this->wpdb->get_var( (string) $this->wpdb->prepare( 'SHOW TABLES LIKE %s', $pattern ) );
+
+			if ( (string) $found === $table ) {
+				continue;
+			}
+
+			$missing[] = $table;
+		}
+
+		return $missing;
 	}
 
 	/**

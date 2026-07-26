@@ -7,7 +7,7 @@ declare(strict_types=1);
 
 namespace WPTechnix\WP_Background_Jobs;
 
-use DateTimeInterface;
+use InvalidArgumentException;
 use stdClass;
 use wpdb;
 use WPTechnix\WP_Background_Jobs\CLI\Worker_Command;
@@ -17,7 +17,6 @@ use WPTechnix\WP_Background_Jobs\Dispatchers\Async_Dispatcher;
 use WPTechnix\WP_Background_Jobs\Dispatchers\Cron_Dispatcher;
 use WPTechnix\WP_Background_Jobs\Dispatchers\Sync_Dispatcher;
 use WPTechnix\WP_Background_Jobs\Schema\Installer;
-use WPTechnix\WP_Background_Jobs\Scheduling\Scheduler;
 use WPTechnix\WP_Background_Jobs\Support\Config;
 use WPTechnix\WP_Background_Jobs\Support\Lock;
 use WPTechnix\WP_Background_Jobs\Support\Serializer;
@@ -62,11 +61,6 @@ final class Background_Jobs {
 	private array $dispatchers;
 
 	/**
-	 * The recurring task scheduler.
-	 */
-	private Scheduler $scheduler;
-
-	/**
 	 * Whether {@see Background_Jobs::boot()} has already run.
 	 */
 	private bool $booted = false;
@@ -79,7 +73,6 @@ final class Background_Jobs {
 	 * @param Worker                           $worker      The job worker.
 	 * @param Installer                        $installer   The schema installer.
 	 * @param array<int, Dispatcher_Interface> $dispatchers Active dispatchers.
-	 * @param Scheduler                        $scheduler   The recurring task scheduler.
 	 */
 	private function __construct(
 		Config $config,
@@ -87,18 +80,21 @@ final class Background_Jobs {
 		Worker $worker,
 		Installer $installer,
 		array $dispatchers,
-		Scheduler $scheduler
 	) {
 		$this->config      = $config;
 		$this->queue       = $queue;
 		$this->worker      = $worker;
 		$this->installer   = $installer;
 		$this->dispatchers = $dispatchers;
-		$this->scheduler   = $scheduler;
 	}
 
 	/**
 	 * Creates a manager instance.
+	 *
+	 * The table names are resolved once, from the prefix `$wpdb` carries at this
+	 * moment, so an instance stays bound to the site it was created for. On
+	 * multisite, create the manager after any `switch_to_blog()` call whose
+	 * tables it should use.
 	 *
 	 * @param wpdb   $wpdb    WordPress database object.
 	 * @param string $key     Unique instance key. Lowercase letters, numbers and underscores only.
@@ -128,11 +124,9 @@ final class Background_Jobs {
 			$config->get_version_option()
 		);
 
-		$driver      = is_string( $options['driver'] ?? null ) ? $options['driver'] : 'async';
-		$dispatchers = self::build_dispatchers( $driver, $worker, $queue, $config );
-		$scheduler   = new Scheduler( $config );
+		$dispatchers = self::build_dispatchers( $options['driver'] ?? 'async', $worker, $queue, $config );
 
-		return new self( $config, $queue, $worker, $installer, $dispatchers, $scheduler );
+		return new self( $config, $queue, $worker, $installer, $dispatchers );
 	}
 
 	/**
@@ -146,16 +140,13 @@ final class Background_Jobs {
 	 * Drops the database tables and removes background triggers.
 	 *
 	 * Call on plugin uninstall. This drops the tables, unschedules the cron
-	 * watchdog and every recurring task, and clears the worker lock so nothing is
-	 * left behind.
+	 * watchdog, and clears the worker lock so nothing is left behind.
 	 */
 	public function uninstall(): void {
 		$this->installer->uninstall();
-		$this->scheduler->unschedule_all();
 
-		$key = $this->config->get_key();
-		wp_clear_scheduled_hook( $key . '_cron_worker' );
-		delete_transient( $key . '_worker_lock' );
+		wp_clear_scheduled_hook( $this->config->get_cron_hook() );
+		delete_transient( $this->config->get_lock_name() );
 	}
 
 	/**
@@ -218,58 +209,6 @@ final class Background_Jobs {
 	}
 
 	/**
-	 * Queues a job to become available at a specific date and time.
-	 *
-	 * The instant is absolute: `$when->getTimestamp()` is used, so any timezone on
-	 * the object is respected and a time in the past runs as soon as possible.
-	 *
-	 * @param Job_Interface     $job  The job to dispatch.
-	 * @param DateTimeInterface $when When the job should become available.
-	 *
-	 * @return int|false The new job id, or false on failure.
-	 */
-	public function dispatch_at( Job_Interface $job, DateTimeInterface $when ): int|false {
-		return $this->dispatch( $job, $this->to_delay( $when ) );
-	}
-
-	/**
-	 * Queues many jobs to become available at a specific date and time.
-	 *
-	 * @param array<int, Job_Interface> $jobs The jobs to dispatch.
-	 * @param DateTimeInterface         $when When the jobs should become available.
-	 *
-	 * @return int The number of jobs dispatched.
-	 */
-	public function dispatch_many_at( array $jobs, DateTimeInterface $when ): int {
-		return $this->dispatch_many( $jobs, $this->to_delay( $when ) );
-	}
-
-	/**
-	 * Registers a recurring task that runs on a WP-Cron schedule.
-	 *
-	 * Call this on every request, alongside {@see Background_Jobs::boot()}. The
-	 * callback fires on each run and usually dispatches a job, so the work runs
-	 * through the queue with retries and failure handling. Changing the interval
-	 * for an existing name reschedules it automatically.
-	 *
-	 * @param string   $name     Unique task name. Lowercase letters, numbers and underscores only.
-	 * @param int      $interval Seconds between runs (floored to 60).
-	 * @param callable $callback Invoked on each run; usually dispatches a job.
-	 */
-	public function recurring( string $name, int $interval, callable $callback ): void {
-		$this->scheduler->recurring( $name, $interval, $callback );
-	}
-
-	/**
-	 * Removes a recurring task previously registered with the same name.
-	 *
-	 * @param string $name The task name to unschedule.
-	 */
-	public function unschedule_recurring( string $name ): void {
-		$this->scheduler->unschedule_recurring( $name );
-	}
-
-	/**
 	 * Begins a dispatch chain targeting a specific queue.
 	 *
 	 * @param string $queue The queue to dispatch onto.
@@ -305,15 +244,6 @@ final class Background_Jobs {
 	 */
 	public function get_config(): Config {
 		return $this->config;
-	}
-
-	/**
-	 * Returns the recurring task scheduler for advanced use.
-	 *
-	 * @return Scheduler The scheduler.
-	 */
-	public function get_scheduler(): Scheduler {
-		return $this->scheduler;
 	}
 
 	/**
@@ -402,32 +332,34 @@ final class Background_Jobs {
 	}
 
 	/**
-	 * Converts an absolute instant into a non-negative delay in seconds.
-	 *
-	 * @param DateTimeInterface $when The target instant.
-	 *
-	 * @return int The seconds from now until $when, or 0 when it is in the past.
-	 */
-	private function to_delay( DateTimeInterface $when ): int {
-		return max( 0, $when->getTimestamp() - time() );
-	}
-
-	/**
 	 * Builds the dispatchers for the selected driver.
 	 *
-	 * @param string $driver The driver name: async, cron, or sync.
+	 * An unrecognised driver is rejected rather than quietly treated as `async`,
+	 * because silently processing in the background a site that asked for `sync`
+	 * is the kind of difference that only shows up much later.
+	 *
+	 * @param mixed  $driver The driver name: async, cron, or sync.
 	 * @param Worker $worker The job worker.
 	 * @param Queue  $queue  The queue.
 	 * @param Config $config Manager configuration.
 	 *
 	 * @return array<int, Dispatcher_Interface> The dispatchers.
 	 */
-	private static function build_dispatchers( string $driver, Worker $worker, Queue $queue, Config $config ): array {
+	private static function build_dispatchers( mixed $driver, Worker $worker, Queue $queue, Config $config ): array {
+		if ( ! in_array( $driver, [ 'async', 'cron', 'sync' ], true ) ) {
+			throw new InvalidArgumentException(
+				sprintf(
+					'Invalid driver %s. Use one of: async, cron, sync.',
+					is_string( $driver ) ? sprintf( '"%s"', $driver ) : get_debug_type( $driver )
+				)
+			);
+		}
+
 		if ( 'sync' === $driver ) {
 			return [ new Sync_Dispatcher( $worker ) ];
 		}
 
-		$lock = new Lock( $config->get_key() . '_worker_lock', $config->get_lock_time() );
+		$lock = new Lock( $config->get_lock_name(), $config->get_lock_time() );
 
 		if ( 'cron' === $driver ) {
 			return [ new Cron_Dispatcher( $worker, $queue, $config, $lock ) ];

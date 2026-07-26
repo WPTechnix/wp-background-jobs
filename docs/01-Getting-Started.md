@@ -11,6 +11,12 @@ or MariaDB with either InnoDB or MyISAM, and with or without a persistent object
 cache. The atomic reservation needs no special engine features such as
 `SKIP LOCKED`.
 
+## What is a background job queue?
+
+When a plugin sends an email or calls a remote API, the user's browser waits for that work to finish before it loads the next page. A background job queue saves the work to a database table and runs it separately. The user gets a fast page load, and the work happens after the response is sent.
+
+This library gives you that queue: you define a job class, dispatch it from your code, and the worker processes it in the background.
+
 ## Install
 
 ```bash
@@ -25,7 +31,7 @@ require_once __DIR__ . '/vendor/autoload.php';
 
 ## Create a manager
 
-Create one manager per plugin, identified by a unique key. The key must contain only lowercase letters, numbers, and underscores. It becomes the prefix for this plugin's tables and hooks, which is what keeps two plugins from colliding.
+Create one manager per plugin, identified by a unique key. The key must contain only lowercase letters, numbers, and underscores (max 40 characters). It becomes the prefix for this plugin's tables and hooks, which is what keeps two plugins from colliding.
 
 ```php
 use WPTechnix\WP_Background_Jobs\Background_Jobs;
@@ -41,6 +47,8 @@ function myplugin_jobs(): Background_Jobs {
 ```
 
 With the key `myplugin` and a table prefix of `wp_`, this creates two tables: `wp_myplugin_jobs` and `wp_myplugin_job_failures`.
+
+The driver controls when the queue starts processing. The default fires a background request after the page loads (async). The `cron` driver waits for the next WP-Cron tick. The `sync` driver runs everything immediately — useful during development. See the `driver` option in [Configuration and Hooks](07-Configuration-and-Hooks.md) for details.
 
 ## Install the tables
 
@@ -64,12 +72,53 @@ add_action( 'plugins_loaded', static function () {
 } );
 ```
 
+## Dispatch your first job
+
+```php
+use WPTechnix\WP_Background_Jobs\Job;
+
+final class Say_Hello extends Job {
+    public function handle(): void {
+        error_log( 'Hello from the background.' );
+    }
+}
+
+myplugin_jobs()->dispatch( new Say_Hello() );
+```
+
+## Clean up on uninstall
+
+If you want to drop the tables when the plugin is uninstalled, call `uninstall()` from your `uninstall.php`. This permanently deletes any queued and failed jobs.
+
+```php
+// uninstall.php
+myplugin_jobs()->uninstall();
+```
+
+`uninstall()` acts on the current blog only. On multisite, drop each blog's tables
+the same way you provisioned them, creating a fresh manager per blog:
+
+```php
+// uninstall.php
+global $wpdb;
+
+if ( is_multisite() ) {
+    foreach ( get_sites( [ 'fields' => 'ids', 'number' => 0 ] ) as $blog_id ) {
+        switch_to_blog( (int) $blog_id );
+        Background_Jobs::create( $wpdb, 'myplugin' )->uninstall();
+        restore_current_blog();
+    }
+} else {
+    myplugin_jobs()->uninstall();
+}
+```
+
 ## Multisite
 
 The library keeps all of its state per blog: the job and failures tables (derived
-from `$wpdb->prefix`), the schema-version and recurring-task registry options, the
+from `$wpdb->prefix`), the schema-version option, the
 worker lock, and the cron events. Each blog therefore runs an independent queue and
-needs its own tables. Nothing is shared network-wide, so two blogs never serialize
+needs its own tables. Nothing is shared network-wide, so two blogs never block
 each other's workers.
 
 ### Provisioning tables on every blog
@@ -142,48 +191,6 @@ wp myplugin work --url=shop.example.com
 wp myplugin status --url=shop.example.com
 ```
 
-## Dispatch your first job
+---
 
-```php
-use WPTechnix\WP_Background_Jobs\Job;
-
-final class Say_Hello extends Job {
-    public function handle(): void {
-        error_log( 'Hello from the background.' );
-    }
-}
-
-myplugin_jobs()->dispatch( new Say_Hello() );
-```
-
-## Clean up on uninstall
-
-If you want to drop the tables when the plugin is uninstalled, call `uninstall()` from your `uninstall.php`. This permanently deletes any queued and failed jobs.
-
-```php
-// uninstall.php
-myplugin_jobs()->uninstall();
-```
-
-`uninstall()` acts on the current blog only. On multisite, drop each blog's tables
-the same way you provisioned them, creating a fresh manager per blog:
-
-```php
-// uninstall.php
-global $wpdb;
-
-if ( is_multisite() ) {
-    foreach ( get_sites( [ 'fields' => 'ids', 'number' => 0 ] ) as $blog_id ) {
-        switch_to_blog( (int) $blog_id );
-        Background_Jobs::create( $wpdb, 'myplugin' )->uninstall();
-        restore_current_blog();
-    }
-} else {
-    myplugin_jobs()->uninstall();
-}
-```
-
-## Next steps
-
-- [Defining Jobs](02-Defining-Jobs.md)
-- [Dispatching Jobs](03-Dispatching-Jobs.md)
+← [Home](Home.md) | [Defining Jobs](02-Defining-Jobs.md) →
